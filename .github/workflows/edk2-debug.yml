@@ -39,23 +39,31 @@ jobs:
       - name: Apply SM8650 pvmfw compatibility patches
         run: |
           python3 - <<'PY'
+          import textwrap
           from pathlib import Path
 
           # 1. ArchPrePi.c: clear SCTLR_EL1.WXN (bit 19) & A (bit 1) left set by pvmfw
           arch = Path("edk2-gunyah/GunyahPkg/PrePi/AArch64/ArchPrePi.c")
-          src = arch.read_text()
-          old = "  if (ArmReadCurrentEL () == AARCH64_EL2) {\n    // Trap General Exceptions. All exceptions that would be routed to EL1 are routed to EL2\n    ArmWriteHcr (ArmReadHcr () | ARM_HCR_TGE);\n  }"
-          new = """  if (ArmReadCurrentEL () == AARCH64_EL2) {
-    // Trap General Exceptions. All exceptions that would be routed to EL1 are routed to EL2
-    ArmWriteHcr (ArmReadHcr () | ARM_HCR_TGE);
-  } else if (ArmReadCurrentEL () == AARCH64_EL1) {
-    UINT64  Sctlr;
-    __asm__ volatile ("mrs %0, sctlr_el1" : "=r" (Sctlr));
-    Sctlr &= ~((1ULL << 19) | (1ULL << 1));
-    __asm__ volatile ("msr sctlr_el1, %0\\nisb\\n" :: "r" (Sctlr));
-  }"""
-          assert old in src.replace("\r\n", "\n"), "ArchPrePi.c pattern not found"
-          arch.write_text(src.replace("\r\n", "\n").replace(old, new))
+          src = arch.read_text().replace("\r\n", "\n")
+          old = (
+              "  if (ArmReadCurrentEL () == AARCH64_EL2) {\n"
+              "    // Trap General Exceptions. All exceptions that would be routed to EL1 are routed to EL2\n"
+              "    ArmWriteHcr (ArmReadHcr () | ARM_HCR_TGE);\n"
+              "  }"
+          )
+          new = textwrap.dedent("""\
+            if (ArmReadCurrentEL () == AARCH64_EL2) {
+              // Trap General Exceptions. All exceptions that would be routed to EL1 are routed to EL2
+              ArmWriteHcr (ArmReadHcr () | ARM_HCR_TGE);
+            } else if (ArmReadCurrentEL () == AARCH64_EL1) {
+              UINT64  Sctlr;
+              __asm__ volatile ("mrs %0, sctlr_el1" : "=r" (Sctlr));
+              Sctlr &= ~((1ULL << 19) | (1ULL << 1));
+              __asm__ volatile ("msr sctlr_el1, %0\\nisb\\n" :: "r" (Sctlr));
+            }""")
+          new = "\n".join("  " + line for line in new.splitlines())
+          assert old in src, "ArchPrePi.c pattern not found"
+          arch.write_text(src.replace(old, new))
 
           # 2. PrePi.c: invalidate D-cache over UefiMemoryBase (stack/HOB/page tables) before enabling MMU+DCache
           prepi = Path("edk2-gunyah/GunyahPkg/PrePi/PrePi.c")
@@ -72,39 +80,41 @@ jobs:
           plat = Path("edk2-gunyah/GunyahPkg/Library/PlatformPeiLib/PlatformPeiLib.c")
           src = plat.read_text().replace("\r\n", "\n")
           old = "    BuildMemoryAllocationHob (Base, Size, NoMap ? EfiReservedMemoryType : EfiACPIReclaimMemory);"
-          new = """    {
-      EFI_PEI_HOB_POINTERS  Hob;
-      BOOLEAN               InDram;
+          new = textwrap.dedent("""\
+            {
+              EFI_PEI_HOB_POINTERS  Hob;
+              BOOLEAN               InDram;
 
-      InDram  = FALSE;
-      Hob.Raw = GetHobList ();
-      while (!END_OF_HOB_LIST (Hob)) {
-        if ((Hob.Header->HobType == EFI_HOB_TYPE_RESOURCE_DESCRIPTOR) &&
-            (Hob.ResourceDescriptor->ResourceType == EFI_RESOURCE_SYSTEM_MEMORY)) {
-          EFI_PHYSICAL_ADDRESS  DramStart = Hob.ResourceDescriptor->PhysicalStart;
-          EFI_PHYSICAL_ADDRESS  DramEnd   = DramStart + Hob.ResourceDescriptor->ResourceLength;
-          if ((Base >= DramStart) && (Size <= DramEnd - Base)) {
-            InDram = TRUE;
-            break;
-          }
-        }
-        Hob.Raw = GET_NEXT_HOB (Hob);
-      }
+              InDram  = FALSE;
+              Hob.Raw = GetHobList ();
+              while (!END_OF_HOB_LIST (Hob)) {
+                if ((Hob.Header->HobType == EFI_HOB_TYPE_RESOURCE_DESCRIPTOR) &&
+                    (Hob.ResourceDescriptor->ResourceType == EFI_RESOURCE_SYSTEM_MEMORY)) {
+                  EFI_PHYSICAL_ADDRESS  DramStart = Hob.ResourceDescriptor->PhysicalStart;
+                  EFI_PHYSICAL_ADDRESS  DramEnd   = DramStart + Hob.ResourceDescriptor->ResourceLength;
+                  if ((Base >= DramStart) && (Size <= DramEnd - Base)) {
+                    InDram = TRUE;
+                    break;
+                  }
+                }
+                Hob.Raw = GET_NEXT_HOB (Hob);
+              }
 
-      if (!InDram) {
-        DEBUG ((
-          DEBUG_INFO,
-          "%a: skipping out-of-DRAM reserved region %a @ 0x%lx size 0x%lx\\n",
-          __func__,
-          FdtGetName (FdtBase, SubNode, NULL),
-          Base,
-          Size
-          ));
-        continue;
-      }
-    }
+              if (!InDram) {
+                DEBUG ((
+                  DEBUG_INFO,
+                  "%a: skipping out-of-DRAM reserved region %a @ 0x%lx size 0x%lx\\n",
+                  __func__,
+                  FdtGetName (FdtBase, SubNode, NULL),
+                  Base,
+                  Size
+                  ));
+                continue;
+              }
+            }
 
-    BuildMemoryAllocationHob (Base, Size, NoMap ? EfiReservedMemoryType : EfiACPIReclaimMemory);"""
+            BuildMemoryAllocationHob (Base, Size, NoMap ? EfiReservedMemoryType : EfiACPIReclaimMemory);""")
+          new = "\n".join(("    " + line) if line else "" for line in new.splitlines())
           assert old in src, "PlatformPeiLib.c pattern not found"
           plat.write_text(src.replace(old, new))
           print("All 3 pvmfw patches applied successfully.")
