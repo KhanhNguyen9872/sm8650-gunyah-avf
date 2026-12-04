@@ -79,21 +79,22 @@ cp out/android14-6.1/gunyah_qcom_fix.ko module/bin/android14-6.1/
 
 ## Hardware Limits Measured on SM8650 (REDMAGIC 9 Pro+ / NX768J)
 
-Verified on `6.1.145-android14-9`, 24 GB host RAM, SELinux `Enforcing`, with `shmem_enabled=advise` and `crosvm --hugepages`:
+Verified on `6.1.145-android14-9`, 24 GB host RAM, SELinux `Enforcing`, with `gunyah_qcom_fix.ko` (`v1.3.0`, `fix_large_mem=1`), `shmem_enabled=advise`, and `--hugepages`:
 
-| Guest RAM | vCPUs | Result | Notes |
-| :--- | :--- | :--- | :--- |
-| `4096 MB` | `6` | Boot OK (`0.245s` to `/init`) | Recommended balanced configuration |
-| `5120 MB` | `4` | Boot OK (`0.237s` to `/init`) | Maximum verified RAM on stock 14 MB `gunyah_hyp_region` |
-| `5120 MB` | `8` | `RM Error: 2 (-19)` | Exceeds 14 MB EL2 `gunyah_hyp_region@80000000` heap |
-| `5376 MB+` | `4` | `RM Error: 2 (-19)` | Fixed by Qualcomm signed `hyp.mbn` + adjacent `cpusys_vm_region@80e00000` |
+| VMM / Mode | Guest RAM | vCPUs | Result | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| Stock AOSP `crosvm` (`--protected-vm` + `pvmfw`) | `4096 MB` | `6` | Boot OK (`0.245s` to `/init`) | Balanced stock AVF configuration |
+| Stock AOSP `crosvm` (`--protected-vm` + `pvmfw`) | `5120 MB` | `4` | Boot OK (`0.237s` to `/init`) | Ceiling with stock AOSP `crosvm` single-parcel `pvmfw` lend |
+| DroidVM `crosvm` (`--protected-vm-without-firmware`) | `8192 MB` | `8` | UEFI `BdsDxe` Boot OK | Recommended high-RAM Windows/Linux ARM64 config |
+| DroidVM `crosvm` (`--protected-vm-without-firmware`) | `12288 MB` | `4` | UEFI `BdsDxe` Boot OK | Verified 12 GB guest RAM on 24 GB host |
+| DroidVM `crosvm` (`--protected-vm-without-firmware`) | `16384 MB` | `6` | Timed out / host RAM bound | Exceeded live free host RAM (`~15.3 GB` available) |
 
 ## Notes for Snapdragon 8 Gen 3 (SM8650)
 
-- Pass `--hugepages` and `--pci mem=[start=0x2c000000,size=0x2000000],cam=[start=0x2e000000,size=0x1000000]` when invoking stock AOSP `crosvm` in `--protected-vm` mode.
-- Commercial `SM8650` `hyp.mbn` rejects unprotected VMs (`GH_RM_VM_AUTH_NONE`) at EL2; use Protected VM (`--protected-vm` with `pvmfw`).
-- Stock `pvmfw` embeds the public AOSP `testkey_rsa4096.pem` key, allowing custom Linux kernels and `edk2-gunyah.fd` (UEFI) images signed with `avbtool` to pass verification without reflashing `pvmfw`.
-- When using third-party VMM apps such as DroidVM on `SM8650`, disable **Prepare Lend mTHP** (manual 2 MB THP collapse split-lend triggers an EL2 fault on `SM8650`).
+- For **stock AOSP `crosvm`** (`--protected-vm`), pass `--hugepages` and `--pci mem=[start=0x2c000000,size=0x2000000],cam=[start=0x2e000000,size=0x1000000]`. Stock `pvmfw` embeds AOSP `testkey_rsa4096.pem` for `avbtool` signing.
+- For **DroidVM (`crosvm` + `edk2-gunyah.fd`)**, use **Protected without firmware** (`--protected-vm-without-firmware`) with **Hugepages** enabled (`shmem_enabled=advise` is set automatically by `service.sh`). This boots TianoCore UEFI cleanly up to **12 GB guest RAM** and **8 vCPUs** without AVB signing.
+- Commercial `SM8650` `hyp.mbn` rejects unprotected VMs (`GH_RM_VM_AUTH_NONE`) at EL2.
+- When using DroidVM on `SM8650`, disable **Prepare Lend mTHP** (manual 2 MB THP collapse split-lend triggers an EL2 fault on `SM8650`).
 
 ## Credits
 
