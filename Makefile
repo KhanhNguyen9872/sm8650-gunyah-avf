@@ -1,5 +1,5 @@
 obj-m := gunyah_qcom_fix.o
-gunyah_qcom_fix-y := src/qcom_fix_main.o
+gunyah_qcom_fix-y := src/qcom_fix_main.o src/kvcalloc_fix.o
 
 KDIR ?= /lib/modules/$(shell uname -r)/build
 MDIR := $(realpath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))

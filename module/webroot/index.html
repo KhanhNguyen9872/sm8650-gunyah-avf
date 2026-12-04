@@ -437,6 +437,16 @@
       </div>
       <div class="toggle-row">
         <div>
+          <div class="toggle-label">Large guest RAM fix (&gt;2 GB)</div>
+          <div class="toggle-desc">Enable kvcalloc kprobe hijack in gh_vm_mem_alloc/reclaim</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="chkKv">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="toggle-row">
+        <div>
           <div class="toggle-label">Kernel debug log</div>
           <div class="toggle-desc">Pass debug_log=1 to log SCM VMID share/reclaim in dmesg</div>
         </div>
@@ -623,6 +633,7 @@
     }
 
     $("chkAuto").checked = st.auto === "1";
+    $("chkKv").checked = st.kvcalloc !== "0";
     $("chkDebug").checked = st.debug === "1";
 
     $("stFix").textContent = loaded ? "loaded" : "not loaded";
@@ -757,6 +768,17 @@
       : 'rm -f "$DATA/auto" && printf "%s [webui] auto-load disabled\\n" "$(date "+%m-%d %H:%M:%S")" >> "$DATA/avf.log"';
     runShell(cmd).then(function () {
       showToast(on ? "Auto-load on boot enabled" : "Auto-load on boot disabled");
+      refreshStatus();
+    });
+  });
+
+  $("chkKv").addEventListener("change", function (e) {
+    var on = e.target.checked;
+    var cmd = on
+      ? 'rm -f "$DATA/no_kvcalloc" && printf "%s [webui] fix_large_mem=1\\n" "$(date "+%m-%d %H:%M:%S")" >> "$DATA/avf.log"'
+      : 'mkdir -p "$DATA" && touch "$DATA/no_kvcalloc" && printf "%s [webui] fix_large_mem=0\\n" "$(date "+%m-%d %H:%M:%S")" >> "$DATA/avf.log"';
+    runShell(cmd).then(function () {
+      showToast(on ? "fix_large_mem=1 (applies on next load)" : "fix_large_mem=0 (applies on next load)");
       refreshStatus();
     });
   });

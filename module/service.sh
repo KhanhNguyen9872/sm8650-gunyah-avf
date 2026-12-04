@@ -8,6 +8,7 @@ DATA=${DATA:-/data/adb/avf_gunyah_sm8650}
 LOG=$DATA/avf.log
 AUTO=$DATA/auto
 DEBUG=$DATA/debug
+NO_KVCALLOC=$DATA/no_kvcalloc
 MARK=$DATA/insmod
 BLOCK=$DATA/blocked
 LOG_MAX=262144
@@ -46,11 +47,18 @@ find_ko() {
 }
 
 debug_param() {
+    local p=""
     if [ -f "$DEBUG" ]; then
-        printf 'debug_log=1\n'
+        p="debug_log=1"
     else
-        printf 'debug_log=0\n'
+        p="debug_log=0"
     fi
+    if [ -f "$NO_KVCALLOC" ]; then
+        p="$p fix_large_mem=0"
+    else
+        p="$p fix_large_mem=1"
+    fi
+    printf '%s\n' "$p"
 }
 
 load_lkm() {
@@ -107,7 +115,8 @@ load_lkm() {
     fi
 
     dparam=$(debug_param)
-    out=$(insmod "$ko" "$dparam" 2>&1)
+    # shellcheck disable=SC2086
+    out=$(insmod "$ko" $dparam 2>&1)
     rc=$?
     if [ "$mode" = "boot" ]; then
         rm -f "$MARK"
@@ -139,13 +148,14 @@ unload_lkm() {
 }
 
 print_status() {
-    local ko loaded_fix loaded_stock dev_ok auto_on debug_on blocked_on
+    local ko loaded_fix loaded_stock dev_ok auto_on debug_on kv_on blocked_on
     ko=$(find_ko 2>/dev/null || true)
     is_loaded gunyah_qcom_fix && loaded_fix=1 || loaded_fix=0
     is_loaded gunyah_qcom && loaded_stock=1 || loaded_stock=0
     [ -c /dev/gunyah ] && dev_ok=1 || dev_ok=0
     [ -f "$AUTO" ] && auto_on=1 || auto_on=0
     [ -f "$DEBUG" ] && debug_on=1 || debug_on=0
+    [ -f "$NO_KVCALLOC" ] && kv_on=0 || kv_on=1
     [ -f "$BLOCK" ] && blocked_on=1 || blocked_on=0
 
     printf 'kernel=%s\n' "$(uname -r)"
@@ -154,6 +164,7 @@ print_status() {
     printf 'dev_gunyah=%s\n' "$dev_ok"
     printf 'auto=%s\n' "$auto_on"
     printf 'debug=%s\n' "$debug_on"
+    printf 'kvcalloc=%s\n' "$kv_on"
     printf 'blocked=%s\n' "$blocked_on"
     printf 'ko_path=%s\n' "$ko"
     printf 'prop_version=%s\n' "$(getprop ro.boot.hypervisor.version)"

@@ -7,14 +7,16 @@ Out-of-tree GKI kernel module (`gunyah_qcom_fix.ko`) and KernelSU / ReSukiSU / M
 On `SM8650` devices running `android14-6.1`, the Gunyah hypervisor (`hyp.mbn`) runs at EL2 and `/dev/gunyah` is present, but AVF and user-space VMMs (`crosvm`, `virtmgr`) typically fail for three reasons:
 
 1. **SCM VMID mismatch in stock `gunyah_qcom.ko`**: Stock `drivers/virt/gunyah/gunyah_qcom.c` hardcodes `QCOM_SCM_VMID_HLOS` as the source VMID during memory share/reclaim instead of querying the caller's actual VMID via `gh_rm_get_vmid()` and mapping VMIDs above `QCOM_SCM_MAX_MANAGED_VMID (0x3F)` to `QCOM_SCM_RM_MANAGED_VMID (0x3A)`. On `SM8650`, this causes Gunyah Resource Manager to reject `GH_RM_RPC_VM_START (0x56000004)` with `Error: 2` (`misc gunyah: Failed to start VM: -19`).
-2. **Disabled hypervisor boot properties**: OEM bootloaders often pass `androidboot.hypervisor.protected_vm.supported = "false"` and leave `ro.boot.hypervisor.vm.supported` and `ro.boot.hypervisor.version` unset, causing `virtmgr` to abort before invoking `crosvm`.
-3. **SELinux policy denials in Enforcing mode**: `virtualizationservice` requires `mlstrustedsubject` and `setrlimit` permissions to raise `RLIMIT_MEMLOCK` across MLS categories, and `vendor_gunyah_dev` (`/dev/gunyah`) requires `mlstrustedobject` and `chr_file` access for `crosvm` and client domains.
+2. **High-order `kmalloc` OOM for guests > 2 GB**: Stock `drivers/virt/gunyah/vm_mgr_mm.c` uses `kcalloc()` instead of `kvcalloc()` for `mapping->pages` and `parcel->mem_entries`. Allocating a 4 GB guest requests an 8 MB contiguous slab (`order > MAX_ORDER`), causing `gh_vm_mem_alloc()` to fail with `ENOMEM (os error 12)`.
+3. **Disabled hypervisor boot properties**: OEM bootloaders often pass `androidboot.hypervisor.protected_vm.supported = "false"` and leave `ro.boot.hypervisor.vm.supported` and `ro.boot.hypervisor.version` unset, causing `virtmgr` to abort before invoking `crosvm`.
+4. **SELinux policy denials in Enforcing mode**: `virtualizationservice` requires `mlstrustedsubject` and `setrlimit` permissions to raise `RLIMIT_MEMLOCK` across MLS categories, and `vendor_gunyah_dev` (`/dev/gunyah`) requires `mlstrustedobject` and `chr_file` access for `crosvm` and client domains.
 
 ## Architecture
 
 | Component | Path | Purpose |
 | :--- | :--- | :--- |
-| Kernel module | `src/qcom_fix_main.c` | Out-of-tree replacement for `gunyah_qcom.ko` implementing `gh_rm_get_vmid()` and `qcom_scm_map_vmid()`. Resolves `qcom_scm_assign_mem` and Gunyah RM symbols dynamically via `kprobe("kallsyms_lookup_name")` to avoid vendor `MODVERSIONS` CRC mismatches. |
+| Kernel module (SCM VMID) | `src/qcom_fix_main.c` | Out-of-tree replacement for `gunyah_qcom.ko` implementing `gh_rm_get_vmid()` and `qcom_scm_map_vmid()`. Resolves `qcom_scm_assign_mem` and Gunyah RM symbols dynamically via `kprobe("kallsyms_lookup_name")` to avoid vendor `MODVERSIONS` CRC mismatches. |
+| Large-RAM fix (`>2 GB`) | `src/kvcalloc_fix.c` | Optional (`fix_large_mem=1`) kprobe hijack on `gh_vm_mem_alloc` / `gh_vm_mem_reclaim` replacing `kcalloc`/`kfree` with `kvcalloc`/`kvfree`, with module refcounting to prevent unload while vmalloc-backed mappings are live. |
 | Early boot script | `module/post-fs-data.sh` | Sets `ro.boot.hypervisor.version=gunyah`, `ro.boot.hypervisor.vm.supported=true`, and `ro.boot.hypervisor.protected_vm.supported=true` via `resetprop` before `virtualizationservice` starts. |
 | SELinux policy | `module/sepolicy.rule` | Grants `mlstrustedsubject`, `mlstrustedobject`, `process:setrlimit`, and `vendor_gunyah_dev` permissions for AVF and `crosvm`. |
 | Late-start loader | `module/service.sh` | Unloads stock `gunyah_qcom` and loads `gunyah_qcom_fix.ko` when auto-load is enabled, with an `insmod` marker guard that blocks loading on subsequent boots if a crash occurs. |
@@ -28,7 +30,7 @@ On `SM8650` devices running `android14-6.1`, the Gunyah hypervisor (`hyp.mbn`) r
 | :--- | :--- | :--- |
 | `android14-6.1` | `ghcr.io/ylarod/ddk-min:android14-6.1-20260313` | Verified against `6.1.145-android14-9` (`SM8650`, `CONFIG_GUNYAH=y`, `CONFIG_GUNYAH_PLATFORM_HOOKS=y`, `gunyah_qcom` as LKM). |
 
-> Note: Recent `android14-6.1` kernels (such as `6.1.145`) already include the `kvcalloc`/`kvfree` fix in `drivers/virt/gunyah/vm_mgr_mm.c`. Older `6.1` builds that still use `kcalloc` may hit OOM with large guest memory sizes (> 2 GB).
+> Verified on REDMAGIC 9 Pro+ (`NX768J`, `SM8650`, `6.1.145-android14-9`, SELinux `Enforcing`): protected VMs boot `pvmfw` and Linux guest kernels (`crosvm --hypervisor gunyah --protected-vm --pci mem=[start=0x2c000000,size=0x2000000],cam=[start=0x2e000000,size=0x1000000]`). Note that commercial `SM8650` `hyp.mbn` firmware rejects unprotected VMs (`GH_RM_VM_AUTH_NONE`) at EL2.
 
 ## Installation
 

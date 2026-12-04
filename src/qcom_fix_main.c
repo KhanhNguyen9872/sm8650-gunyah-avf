@@ -23,6 +23,8 @@
 #include <linux/types.h>
 #include <linux/uuid.h>
 
+#include "vm_mgr_internal.h"
+
 #define QCOM_SCM_RM_MANAGED_VMID	0x3A
 #define QCOM_SCM_MAX_MANAGED_VMID	0x3F
 
@@ -53,6 +55,10 @@ static gh_rm_unregister_platform_ops_fn p_gh_rm_unregister_platform_ops;
 static bool debug_log = true;
 module_param(debug_log, bool, 0644);
 MODULE_PARM_DESC(debug_log, "Log SCM VMID share/reclaim diagnostics to dmesg");
+
+static bool fix_large_mem = true;
+module_param(fix_large_mem, bool, 0644);
+MODULE_PARM_DESC(fix_large_mem, "Enable kvcalloc kprobe hijack in gh_vm_mem_alloc/reclaim for >2GB guests");
 
 static int resolve_kallsyms(void)
 {
@@ -273,12 +279,21 @@ static int __init gunyah_qcom_fix_init(void)
 		return ret;
 	}
 
-	pr_info("loaded successfully (SM8650 SCM VMID fix active)\n");
+	if (fix_large_mem) {
+		ret = gh_kvcalloc_init(p_kallsyms_lookup_name);
+		if (ret) {
+			pr_warn("kvcalloc hijack skipped (%d); SCM VMID fix remains active\n", ret);
+		}
+	}
+
+	pr_info("loaded successfully (SM8650 SCM VMID%s fix active)\n",
+		fix_large_mem ? " + kvcalloc" : "");
 	return 0;
 }
 
 static void __exit gunyah_qcom_fix_exit(void)
 {
+	gh_kvcalloc_exit();
 	if (p_gh_rm_unregister_platform_ops)
 		p_gh_rm_unregister_platform_ops(&qcom_scm_gh_rm_fix_ops);
 	pr_info("unloaded\n");
