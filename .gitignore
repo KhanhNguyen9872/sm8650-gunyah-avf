@@ -1,0 +1,12 @@
+out/
+dist/
+*.log
+*.zip
+*.ko
+*.o
+*.mod
+*.mod.c
+*.order
+*.symvers
+.DS_Store
+Thumbs.db

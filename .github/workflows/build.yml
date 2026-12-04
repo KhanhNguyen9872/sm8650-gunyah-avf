@@ -1,0 +1,112 @@
+name: Build and Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional tag name to publish a GitHub Release (leave empty for artifacts only)"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-lkm:
+    name: Build gunyah_qcom_fix.ko (android14-6.1)
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ylarod/ddk-min:android14-6.1-20260313
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile kernel module
+        run: |
+          make VER=android14-6.1 > build.log 2>&1 || { cat build.log; exit 1; }
+          cat build.log
+
+      - name: Zero warning gate
+        run: |
+          if grep -nE "error:|warning:" build.log; then
+            echo "Build log contains warnings or errors"
+            exit 1
+          fi
+
+      - name: Inspect built module
+        run: |
+          ls -lh out/android14-6.1/gunyah_qcom_fix.ko
+          modinfo out/android14-6.1/gunyah_qcom_fix.ko || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gunyah_qcom_fix-android14-6.1
+          path: out/android14-6.1/gunyah_qcom_fix.ko
+
+  package-and-release:
+    name: Package Module ZIP and Release
+    needs: build-lkm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gunyah_qcom_fix-android14-6.1
+          path: module/bin/android14-6.1
+
+      - name: Resolve version and package ZIP
+        id: pkg
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            VER="${{ github.ref_name }}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            VER="${{ inputs.release_tag }}"
+          else
+            VER="dev-${GITHUB_SHA::7}"
+          fi
+
+          sed -i "s/^version=.*/version=${VER}/" module/module.prop
+          chmod 0755 module/post-fs-data.sh module/service.sh module/customize.sh module/uninstall.sh module/test_avf.sh
+
+          mkdir -p dist
+          ZIP_NAME="avf-gunyah-sm8650-${VER}-android14-6.1.zip"
+          KO_NAME="gunyah_qcom_fix-${VER}-android14-6.1.ko"
+
+          (cd module && zip -r9 "../dist/${ZIP_NAME}" .)
+          cp module/bin/android14-6.1/gunyah_qcom_fix.ko "dist/${KO_NAME}"
+          (cd dist && sha256sum "${ZIP_NAME}" "${KO_NAME}" > SHA256SUMS.txt)
+
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "ko_name=${KO_NAME}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: avf-gunyah-sm8650-release
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag' || inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.pkg.outputs.version }}
+          name: ${{ steps.pkg.outputs.version }}
+          generate_release_notes: true
+          body: |
+            Out-of-tree `gunyah_qcom_fix.ko` and KernelSU / ReSukiSU / Magisk module for Snapdragon 8 Gen 3 (`SM8650`) on `android14-6.1` GKI kernels.
+
+            ### Assets
+            - `${{ steps.pkg.outputs.zip_name }}`: Flashable KernelSU / ReSukiSU / Magisk module ZIP.
+            - `${{ steps.pkg.outputs.ko_name }}`: Standalone kernel module for manual `insmod` testing.
+            - `SHA256SUMS.txt`: SHA-256 checksums.
+          files: |
+            dist/${{ steps.pkg.outputs.zip_name }}
+            dist/${{ steps.pkg.outputs.ko_name }}
+            dist/SHA256SUMS.txt

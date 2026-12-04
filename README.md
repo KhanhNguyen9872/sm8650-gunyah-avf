@@ -1,0 +1,87 @@
+# sm8650-gunyah-avf
+
+Out-of-tree GKI kernel module (`gunyah_qcom_fix.ko`) and KernelSU / ReSukiSU / Magisk module to enable the Android Virtualization Framework (AVF) and fix Gunyah VM startup on Qualcomm Snapdragon 8 Gen 3 (`SM8650`) devices running `android14-6.1` GKI kernels without recompiling `boot.img`.
+
+## Problem Summary
+
+On `SM8650` devices running `android14-6.1`, the Gunyah hypervisor (`hyp.mbn`) runs at EL2 and `/dev/gunyah` is present, but AVF and user-space VMMs (`crosvm`, `virtmgr`) typically fail for three reasons:
+
+1. **SCM VMID mismatch in stock `gunyah_qcom.ko`**: Stock `drivers/virt/gunyah/gunyah_qcom.c` hardcodes `QCOM_SCM_VMID_HLOS` as the source VMID during memory share/reclaim instead of querying the caller's actual VMID via `gh_rm_get_vmid()` and mapping VMIDs above `QCOM_SCM_MAX_MANAGED_VMID (0x3F)` to `QCOM_SCM_RM_MANAGED_VMID (0x3A)`. On `SM8650`, this causes Gunyah Resource Manager to reject `GH_RM_RPC_VM_START (0x56000004)` with `Error: 2` (`misc gunyah: Failed to start VM: -19`).
+2. **Disabled hypervisor boot properties**: OEM bootloaders often pass `androidboot.hypervisor.protected_vm.supported = "false"` and leave `ro.boot.hypervisor.vm.supported` and `ro.boot.hypervisor.version` unset, causing `virtmgr` to abort before invoking `crosvm`.
+3. **SELinux policy denials in Enforcing mode**: `virtualizationservice` requires `mlstrustedsubject` and `setrlimit` permissions to raise `RLIMIT_MEMLOCK` across MLS categories, and `vendor_gunyah_dev` (`/dev/gunyah`) requires `mlstrustedobject` and `chr_file` access for `crosvm` and client domains.
+
+## Architecture
+
+| Component | Path | Purpose |
+| :--- | :--- | :--- |
+| Kernel module | `src/qcom_fix_main.c` | Out-of-tree replacement for `gunyah_qcom.ko` implementing `gh_rm_get_vmid()` and `qcom_scm_map_vmid()`. Resolves `qcom_scm_assign_mem` and Gunyah RM symbols dynamically via `kprobe("kallsyms_lookup_name")` to avoid vendor `MODVERSIONS` CRC mismatches. |
+| Early boot script | `module/post-fs-data.sh` | Sets `ro.boot.hypervisor.version=gunyah`, `ro.boot.hypervisor.vm.supported=true`, and `ro.boot.hypervisor.protected_vm.supported=true` via `resetprop` before `virtualizationservice` starts. |
+| SELinux policy | `module/sepolicy.rule` | Grants `mlstrustedsubject`, `mlstrustedobject`, `process:setrlimit`, and `vendor_gunyah_dev` permissions for AVF and `crosvm`. |
+| Late-start loader | `module/service.sh` | Unloads stock `gunyah_qcom` and loads `gunyah_qcom_fix.ko` with an `insmod` marker guard that automatically blocks loading on subsequent boots if a panic occurs. |
+| Verification script | `module/test_avf.sh` | Verifies module state, hypervisor properties, `vm info`, Microdroid boot, and kernel logs in under one minute. |
+
+## Supported Targets
+
+| Target KMI | DDK Container | Notes |
+| :--- | :--- | :--- |
+| `android14-6.1` | `ghcr.io/ylarod/ddk-min:android14-6.1-20260313` | Verified against `6.1.145-android14-9` (`SM8650`, `CONFIG_GUNYAH=y`, `CONFIG_GUNYAH_PLATFORM_HOOKS=y`, `gunyah_qcom` as LKM). |
+
+> Note: Recent `android14-6.1` kernels (such as `6.1.145`) already include the `kvcalloc`/`kvfree` fix in `drivers/virt/gunyah/vm_mgr_mm.c`. Older `6.1` builds that still use `kcalloc` may hit OOM with large guest memory sizes (> 2 GB).
+
+## Installation
+
+1. Download `avf-gunyah-sm8650-<version>-android14-6.1.zip` from the [Releases](../../releases) page.
+2. Flash the ZIP in KernelSU, ReSukiSU, or Magisk Manager.
+3. Reboot the device.
+
+## Verification
+
+Run the bundled verification script as root after rebooting:
+
+```sh
+su -c "sh /data/adb/modules/avf_gunyah_sm8650/test_avf.sh"
+```
+
+To test the kernel module manually without rebooting:
+
+```sh
+su -c "rmmod gunyah_qcom; insmod /data/local/tmp/gunyah_qcom_fix.ko debug_log=1 && dmesg | grep gunyah_qcom_fix"
+```
+
+Runtime logs and bootloop guard state are stored in `/data/adb/avf_gunyah_sm8650/`. If the loader is blocked after a crash, reset the guard with:
+
+```sh
+su -c "sh /data/adb/modules/avf_gunyah_sm8650/service.sh reset"
+```
+
+## Building from Source
+
+### GitHub Actions
+
+Push a tag matching `v*` (for example `v1.0.0`) or trigger the **Build and Release** workflow manually from the Actions tab. The workflow builds `gunyah_qcom_fix.ko` inside `ghcr.io/ylarod/ddk-min:android14-6.1-20260313`, enforces a zero-warning gate, packages the flashable ZIP, generates `SHA256SUMS.txt`, and publishes a GitHub Release on tag pushes.
+
+### Local Docker Build
+
+```sh
+docker run --rm -v "$PWD:/work" -w /work \
+  ghcr.io/ylarod/ddk-min:android14-6.1-20260313 \
+  make VER=android14-6.1
+
+mkdir -p module/bin/android14-6.1
+cp out/android14-6.1/gunyah_qcom_fix.ko module/bin/android14-6.1/
+(cd module && zip -r9 ../avf-gunyah-sm8650-android14-6.1.zip .)
+```
+
+## Notes for Snapdragon 8 Gen 3 (SM8650)
+
+- When using third-party VMM apps such as DroidVM on `SM8650`, disable **Prepare Lend mTHP** (2 MB THP collapse lending triggers an EL2 fault on `SM8650` firmware).
+- Depending on OEM `hyp.mbn` and `pvmfw` configuration, protected VM mode (`--protected-vm`) may require a valid `pvmfw` partition and AVB-signed guest image or instance disk overlay.
+
+## Credits
+
+- SM8650 Gunyah SCM VMID patch logic: [Andy312432](https://github.com/Andy312432/android_kernel_samsung_sm8650_gunyah), [Yizhou147](https://github.com/Yizhou147/Xiaomi14-8Gen3-Gunyah-Fix)
+- GKI DDK container and out-of-tree LKM packaging patterns: [ylarod/ddk](https://github.com/ylarod/ddk), [Dere3046/_patchHarmony](https://github.com/Dere3046/_patchHarmony)
+
+## License
+
+GPL-2.0-only. See [LICENSE](LICENSE).

@@ -1,0 +1,6 @@
+id=avf_gunyah_sm8650
+name=AVF Gunyah Fix (SM8650)
+version=v1.0.0
+versionCode=100
+author=KhanhNguyen9872
+description=Enables Android Virtualization Framework (AVF) and replaces gunyah_qcom with the SM8650 SCM VMID fix on android14-6.1 GKI kernels.

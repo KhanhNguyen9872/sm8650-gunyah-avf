@@ -1,0 +1,18 @@
+typeattribute virtualizationservice mlstrustedsubject
+typeattribute crosvm mlstrustedsubject
+typeattribute vendor_gunyah_dev mlstrustedobject
+allow virtualizationservice ksu process setrlimit
+allow virtualizationservice su process setrlimit
+allow virtualizationservice priv_app process setrlimit
+allow virtualizationservice shell process setrlimit
+allow virtualizationservice system_app process setrlimit
+allow virtualizationservice untrusted_app process setrlimit
+allow virtualizationservice vendor_gunyah_dev chr_file { read write open ioctl getattr }
+allow crosvm vendor_gunyah_dev chr_file { read write open ioctl getattr }
+allow ksu vendor_gunyah_dev chr_file { read write open ioctl getattr }
+allow su vendor_gunyah_dev chr_file { read write open ioctl getattr }
+allow priv_app vendor_gunyah_dev chr_file { read write open ioctl getattr }
+allow shell vendor_gunyah_dev chr_file { read write open ioctl getattr }
+allow system_app vendor_gunyah_dev chr_file { read write open ioctl getattr }
+allow untrusted_app vendor_gunyah_dev chr_file { read write open ioctl getattr }
+allow kernel kernel capability ipc_lock
