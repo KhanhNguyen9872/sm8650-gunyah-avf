@@ -5,7 +5,7 @@ KDIR ?= /lib/modules/$(shell uname -r)/build
 MDIR := $(realpath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 ODIR := $(MDIR)/out/$(if $(VER),$(VER),android14-6.1)
 
-ccflags-y += -std=gnu11 -Wall -Wextra -Wno-unused-parameter
+ccflags-y += -std=gnu11
 
 .PHONY: all clean
 
