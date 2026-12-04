@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # Late-start service and control script for AVF Gunyah Fix (SM8650).
-# Implements _patchHarmony-style auto-load gate and anti-bootloop marker guard.
+# Implements _patchHarmony-style auto-load gate, THP shmem tuning, and bootloop guard.
 
 MODDIR=${MODDIR:-${0%/*}}
 DATA=${DATA:-/data/adb/avf_gunyah_sm8650}
@@ -9,9 +9,14 @@ LOG=$DATA/avf.log
 AUTO=$DATA/auto
 DEBUG=$DATA/debug
 NO_KVCALLOC=$DATA/no_kvcalloc
+NO_THP=$DATA/no_thp
+UNPROT_PROP=$DATA/unprot_prop
 MARK=$DATA/insmod
 BLOCK=$DATA/blocked
 LOG_MAX=262144
+
+THP_EN=/sys/kernel/mm/transparent_hugepage/enabled
+THP_SHMEM=/sys/kernel/mm/transparent_hugepage/shmem_enabled
 
 mkdir -p "$DATA"
 
@@ -46,7 +51,19 @@ find_ko() {
     return 1
 }
 
-debug_param() {
+apply_thp() {
+    if [ -f "$NO_THP" ]; then
+        [ -w "$THP_SHMEM" ] && echo never > "$THP_SHMEM" 2>/dev/null
+        [ -w "$THP_EN" ] && echo never > "$THP_EN" 2>/dev/null
+        log "THP shmem disabled (never)"
+    else
+        [ -w "$THP_SHMEM" ] && echo advise > "$THP_SHMEM" 2>/dev/null
+        [ -w "$THP_EN" ] && echo madvise > "$THP_EN" 2>/dev/null
+        log "THP shmem configured (shmem=advise enabled=madvise)"
+    fi
+}
+
+mod_params() {
     local p=""
     if [ -f "$DEBUG" ]; then
         p="debug_log=1"
@@ -65,6 +82,8 @@ load_lkm() {
     local mode=$1
     local ko out rc dparam
     LOG_TAG="$mode"
+
+    apply_thp
 
     if is_loaded gunyah_qcom_fix; then
         log "gunyah_qcom_fix already loaded"
@@ -114,7 +133,7 @@ load_lkm() {
         fi
     fi
 
-    dparam=$(debug_param)
+    dparam=$(mod_params)
     # shellcheck disable=SC2086
     out=$(insmod "$ko" $dparam 2>&1)
     rc=$?
@@ -147,8 +166,29 @@ unload_lkm() {
     return "$rc"
 }
 
+read_bracketed() {
+    sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$1" 2>/dev/null | head -n 1
+}
+
+calc_contig_mb() {
+    # Sum free order-9 (2MB) and order-10 (4MB) blocks from /proc/buddyinfo
+    awk '
+        /zone/ {
+            o9 += $(NF-1);
+            o10 += $NF;
+        }
+        END {
+            printf "%d", (o9 * 2) + (o10 * 4);
+        }
+    ' /proc/buddyinfo 2>/dev/null
+}
+
+calc_mem_avail_mb() {
+    awk '/^MemAvailable:/ { printf "%d", $2 / 1024; exit }' /proc/meminfo 2>/dev/null
+}
+
 print_status() {
-    local ko loaded_fix loaded_stock dev_ok auto_on debug_on kv_on blocked_on
+    local ko loaded_fix loaded_stock dev_ok auto_on debug_on kv_on thp_on unprot_on blocked_on
     ko=$(find_ko 2>/dev/null || true)
     is_loaded gunyah_qcom_fix && loaded_fix=1 || loaded_fix=0
     is_loaded gunyah_qcom && loaded_stock=1 || loaded_stock=0
@@ -156,6 +196,8 @@ print_status() {
     [ -f "$AUTO" ] && auto_on=1 || auto_on=0
     [ -f "$DEBUG" ] && debug_on=1 || debug_on=0
     [ -f "$NO_KVCALLOC" ] && kv_on=0 || kv_on=1
+    [ -f "$NO_THP" ] && thp_on=0 || thp_on=1
+    [ -f "$UNPROT_PROP" ] && unprot_on=1 || unprot_on=0
     [ -f "$BLOCK" ] && blocked_on=1 || blocked_on=0
 
     printf 'kernel=%s\n' "$(uname -r)"
@@ -165,7 +207,13 @@ print_status() {
     printf 'auto=%s\n' "$auto_on"
     printf 'debug=%s\n' "$debug_on"
     printf 'kvcalloc=%s\n' "$kv_on"
+    printf 'thp_cfg=%s\n' "$thp_on"
+    printf 'thp_shmem=%s\n' "$(read_bracketed "$THP_SHMEM")"
+    printf 'thp_enabled=%s\n' "$(read_bracketed "$THP_EN")"
+    printf 'unprot_prop=%s\n' "$unprot_on"
     printf 'blocked=%s\n' "$blocked_on"
+    printf 'contig_mb=%s\n' "$(calc_contig_mb)"
+    printf 'mem_avail_mb=%s\n' "$(calc_mem_avail_mb)"
     printf 'ko_path=%s\n' "$ko"
     printf 'prop_version=%s\n' "$(getprop ro.boot.hypervisor.version)"
     printf 'prop_vm=%s\n' "$(getprop ro.boot.hypervisor.vm.supported)"
@@ -183,6 +231,18 @@ case "${1:-boot}" in
     unload)
         unload_lkm
         ;;
+    thp)
+        LOG_TAG="thp"
+        apply_thp
+        printf 'thp_shmem=%s\n' "$(read_bracketed "$THP_SHMEM")"
+        ;;
+    drop_caches)
+        LOG_TAG="mem"
+        sync
+        echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
+        log "dropped page caches (contig_mb=$(calc_contig_mb) mem_avail_mb=$(calc_mem_avail_mb))"
+        printf 'contig_mb=%s mem_avail_mb=%s\n' "$(calc_contig_mb)" "$(calc_mem_avail_mb)"
+        ;;
     reset)
         LOG_TAG="reset"
         rm -f "$BLOCK" "$MARK"
@@ -193,7 +253,7 @@ case "${1:-boot}" in
         print_status
         ;;
     *)
-        printf 'usage: service.sh [boot|install|unload|reset|status]\n' >&2
+        printf 'usage: service.sh [boot|install|unload|thp|drop_caches|reset|status]\n' >&2
         exit 2
         ;;
 esac

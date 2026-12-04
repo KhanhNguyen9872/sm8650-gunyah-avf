@@ -170,13 +170,8 @@
     gap: 8px 12px;
     align-items: center;
   }
-  .kv-row {
-    display: contents;
-  }
-  .kv-k {
-    color: var(--muted);
-    font-size: 13px;
-  }
+  .kv-row { display: contents; }
+  .kv-k { color: var(--muted); font-size: 13px; }
   .kv-v {
     font-family: var(--mono);
     font-size: 12px;
@@ -219,13 +214,8 @@
     transform: scaleX(var(--hold-p));
     pointer-events: none;
   }
-  .hold-btn.unload::before {
-    background: var(--warn);
-  }
-  .hold-btn span {
-    position: relative;
-    z-index: 1;
-  }
+  .hold-btn.unload::before { background: var(--warn); }
+  .hold-btn span { position: relative; z-index: 1; }
 
   .hold-hint {
     margin-top: 7px;
@@ -242,23 +232,11 @@
     padding: 10px 0;
     border-top: 1px solid var(--border);
   }
-  .toggle-row:first-of-type {
-    border-top: 0;
-    padding-top: 2px;
-  }
-  .toggle-row:last-of-type {
-    padding-bottom: 2px;
-  }
+  .toggle-row:first-of-type { border-top: 0; padding-top: 2px; }
+  .toggle-row:last-of-type { padding-bottom: 2px; }
 
-  .toggle-label {
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .toggle-desc {
-    font-size: 12px;
-    color: var(--muted);
-    margin-top: 2px;
-  }
+  .toggle-label { font-size: 14px; font-weight: 600; }
+  .toggle-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
   .switch {
     position: relative;
@@ -266,11 +244,7 @@
     width: 46px;
     height: 26px;
   }
-  .switch input {
-    opacity: 0;
-    width: 0;
-    height: 0;
-  }
+  .switch input { opacity: 0; width: 0; height: 0; }
   .slider {
     position: absolute;
     inset: 0;
@@ -307,7 +281,7 @@
   }
 
   .btn {
-    flex: 1 1 140px;
+    flex: 1 1 130px;
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text);
@@ -359,13 +333,8 @@
     overflow-y: auto;
   }
 
-  #vmOutWrap {
-    display: none;
-    margin-top: 10px;
-  }
-  #vmOutWrap.show {
-    display: block;
-  }
+  #vmOutWrap { display: none; margin-top: 10px; }
+  #vmOutWrap.show { display: block; }
 
   .toast {
     position: fixed;
@@ -447,6 +416,26 @@
       </div>
       <div class="toggle-row">
         <div>
+          <div class="toggle-label">Shmem THP (advise)</div>
+          <div class="toggle-desc">Required for 2-5 GB --hugepages VMs to fit in EL2 hyp_region</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="chkThp">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-label">Advertise unprotected VM prop</div>
+          <div class="toggle-desc">Set vm.supported=true (off forces Protected VM on SM8650)</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="chkUnprot">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="toggle-row">
+        <div>
           <div class="toggle-label">Kernel debug log</div>
           <div class="toggle-desc">Pass debug_log=1 to log SCM VMID share/reclaim in dmesg</div>
         </div>
@@ -463,6 +452,8 @@
         <div class="kv-row"><div class="kv-k">gunyah_qcom_fix</div><div class="kv-v" id="stFix">-</div></div>
         <div class="kv-row"><div class="kv-k">Stock gunyah_qcom</div><div class="kv-v" id="stStock">-</div></div>
         <div class="kv-row"><div class="kv-k">/dev/gunyah</div><div class="kv-v" id="stDev">-</div></div>
+        <div class="kv-row"><div class="kv-k">THP (shmem / anon)</div><div class="kv-v" id="stThp">-</div></div>
+        <div class="kv-row"><div class="kv-k">Contiguous 2M/4M free</div><div class="kv-v" id="stContig">-</div></div>
         <div class="kv-row"><div class="kv-k">hypervisor.version</div><div class="kv-v" id="stPropVer">-</div></div>
         <div class="kv-row"><div class="kv-k">vm / protected_vm</div><div class="kv-v" id="stPropVm">-</div></div>
         <div class="kv-row"><div class="kv-k">SELinux</div><div class="kv-v" id="stSelinux">-</div></div>
@@ -473,6 +464,7 @@
       <div class="card-title">Diagnostics</div>
       <div class="btn-row">
         <button class="btn" id="btnProps" type="button">Apply AVF Props</button>
+        <button class="btn" id="btnDropCache" type="button">Drop Caches</button>
         <button class="btn" id="btnVmInfo" type="button">Run vm info</button>
         <button class="btn" id="btnRefresh" type="button">Refresh</button>
       </div>
@@ -559,7 +551,7 @@
     if (!isNative()) {
       return Promise.resolve({
         code: 0,
-        stdout: "kernel=6.1.145-android14-9-mock\nloaded_fix=0\nloaded_stock=1\ndev_gunyah=1\nauto=0\ndebug=1\nblocked=0\nko_path=bin/android14-6.1/gunyah_qcom_fix.ko\nprop_version=gunyah\nprop_vm=true\nprop_pvm=true\nselinux=Enforcing\n",
+        stdout: "kernel=6.1.145-android14-9-mock\nloaded_fix=1\nloaded_stock=0\ndev_gunyah=1\nauto=1\ndebug=0\nkvcalloc=1\nthp_cfg=1\nthp_shmem=advise\nthp_enabled=madvise\nunprot_prop=0\nblocked=0\ncontig_mb=8600\nmem_avail_mb=17500\nko_path=bin/android14-6.1/gunyah_qcom_fix.ko\nprop_version=gunyah\nprop_vm=false\nprop_pvm=true\nselinux=Enforcing\n",
         stderr: ""
       });
     }
@@ -634,11 +626,15 @@
 
     $("chkAuto").checked = st.auto === "1";
     $("chkKv").checked = st.kvcalloc !== "0";
+    $("chkThp").checked = st.thp_cfg !== "0";
+    $("chkUnprot").checked = st.unprot_prop === "1";
     $("chkDebug").checked = st.debug === "1";
 
     $("stFix").textContent = loaded ? "loaded" : "not loaded";
     $("stStock").textContent = st.loaded_stock === "1" ? "loaded" : "unloaded";
     $("stDev").textContent = st.dev_gunyah === "1" ? "present" : "missing";
+    $("stThp").textContent = (st.thp_shmem || "?") + " / " + (st.thp_enabled || "?");
+    $("stContig").textContent = (st.contig_mb || "0") + " MB (" + (st.mem_avail_mb || "0") + " MB avail)";
     $("stPropVer").textContent = st.prop_version || "(unset)";
     $("stPropVm").textContent = (st.prop_vm || "unset") + " / " + (st.prop_pvm || "unset");
     $("stSelinux").textContent = st.selinux || "unknown";
@@ -692,7 +688,6 @@
     });
   }
 
-  // Hold-to-confirm button (650ms, pointer-captured)
   (function setupHoldButton() {
     var btn = $("holdBtn");
     var holdMs = 650;
@@ -703,9 +698,7 @@
     var startX = 0;
     var startY = 0;
 
-    function setP(p) {
-      btn.style.setProperty("--hold-p", p.toFixed(4));
-    }
+    function setP(p) { btn.style.setProperty("--hold-p", p.toFixed(4)); }
 
     function cancel(shortTap) {
       if (!active) return;
@@ -715,9 +708,7 @@
         rafId = null;
       }
       setP(0);
-      if (shortTap && !committed) {
-        showToast("Hold for 0.65s to confirm");
-      }
+      if (shortTap && !committed) showToast("Hold for 0.65s to confirm");
     }
 
     function tick(now) {
@@ -751,16 +742,13 @@
 
     btn.addEventListener("pointermove", function (e) {
       if (!active) return;
-      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 18) {
-        cancel(false);
-      }
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 18) cancel(false);
     });
 
     btn.addEventListener("pointerup", function () { cancel(true); });
     btn.addEventListener("pointercancel", function () { cancel(false); });
   })();
 
-  // Toggles
   $("chkAuto").addEventListener("change", function (e) {
     var on = e.target.checked;
     var cmd = on
@@ -779,6 +767,28 @@
       : 'mkdir -p "$DATA" && touch "$DATA/no_kvcalloc" && printf "%s [webui] fix_large_mem=0\\n" "$(date "+%m-%d %H:%M:%S")" >> "$DATA/avf.log"';
     runShell(cmd).then(function () {
       showToast(on ? "fix_large_mem=1 (applies on next load)" : "fix_large_mem=0 (applies on next load)");
+      refreshStatus();
+    });
+  });
+
+  $("chkThp").addEventListener("change", function (e) {
+    var on = e.target.checked;
+    var cmd = on
+      ? 'rm -f "$DATA/no_thp" && sh "$MODDIR/service.sh" thp'
+      : 'mkdir -p "$DATA" && touch "$DATA/no_thp" && sh "$MODDIR/service.sh" thp';
+    runShell(cmd).then(function () {
+      showToast(on ? "THP shmem=advise applied" : "THP disabled (never)");
+      refreshStatus();
+    });
+  });
+
+  $("chkUnprot").addEventListener("change", function (e) {
+    var on = e.target.checked;
+    var cmd = on
+      ? 'mkdir -p "$DATA" && touch "$DATA/unprot_prop" && sh "$MODDIR/post-fs-data.sh"'
+      : 'rm -f "$DATA/unprot_prop" && sh "$MODDIR/post-fs-data.sh"';
+    runShell(cmd).then(function () {
+      showToast(on ? "vm.supported=true applied" : "vm.supported=false (Protected VM only)");
       refreshStatus();
     });
   });
@@ -809,6 +819,15 @@
     });
   });
 
+  $("btnDropCache").addEventListener("click", function () {
+    showToast("Dropping caches...");
+    runShell('sh "$MODDIR/service.sh" drop_caches').then(function (res) {
+      if (res.code === 0) showToast("Caches dropped: " + res.stdout.trim());
+      else showToast("Failed: " + (res.stderr || res.code));
+      refreshStatus();
+    });
+  });
+
   $("btnVmInfo").addEventListener("click", function () {
     var wrap = $("vmOutWrap");
     var out = $("vmOut");
@@ -823,7 +842,6 @@
     refreshStatus().then(function () { showToast("Refreshed"); });
   });
 
-  // Tabs
   document.querySelectorAll(".tab").forEach(function (tab) {
     tab.addEventListener("click", function () {
       var name = tab.getAttribute("data-tab");

@@ -1,6 +1,6 @@
 id=avf_gunyah_sm8650
 name=AVF Gunyah Fix (SM8650)
-version=v1.2.0
-versionCode=120
+version=v1.3.0
+versionCode=130
 author=KhanhNguyen9872
-description=Enables AVF and replaces gunyah_qcom with SM8650 SCM VMID + >2GB kvcalloc fixes on android14-6.1 GKI kernels.
+description=Enables AVF, configures shmem THP for up to 5GB Gunyah pVMs, and replaces gunyah_qcom with SM8650 SCM VMID + kvcalloc fixes on android14-6.1 GKI.

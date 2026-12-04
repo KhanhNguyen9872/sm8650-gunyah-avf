@@ -1,0 +1,68 @@
+name: Build DEBUG TianoCore UEFI (edk2-gunyah + AVB)
+
+on:
+  workflow_dispatch:
+    inputs:
+      pci_cam_mode:
+        description: "PCI_CAM_MODE (TRUE for stock AOSP crosvm, FALSE for DroidVM ECAM crosvm)"
+        required: true
+        default: "TRUE"
+        type: choice
+        options:
+          - "TRUE"
+          - "FALSE"
+
+jobs:
+  build-edk2-debug:
+    name: Build edk2-gunyah DEBUG (AVB signed)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential gcc-aarch64-linux-gnu acpica-tools uuid-dev \
+            python3 python3-pip nasm git openssl curl
+
+      - name: Clone Droid-VM/edk2-gunyah
+        run: |
+          git clone --depth 1 --branch droidvm https://github.com/Droid-VM/edk2-gunyah.git edk2-gunyah
+
+      - name: Build EDK2 DEBUG
+        run: |
+          cd edk2-gunyah
+          EDK2_TARGET=DEBUG ./build.sh -D PCI_CAM_MODE=${{ inputs.pci_cam_mode }}
+
+      - name: Fetch AOSP avbtool and testkey_rsa4096
+        run: |
+          mkdir -p avb
+          curl -fsSL "https://android.googlesource.com/platform/external/avb/+/refs/tags/android-15.0.0_r36/avbtool.py?format=TEXT" | base64 -d > avb/avbtool.py
+          curl -fsSL "https://android.googlesource.com/platform/external/avb/+/refs/tags/android-15.0.0_r36/test/data/testkey_rsa4096.pem?format=TEXT" | base64 -d > avb/testkey_rsa4096.pem
+
+      - name: AVB-sign edk2-gunyah.fd for SM8650 pvmfw
+        run: |
+          mkdir -p out
+          cp edk2-gunyah/edk2-gunyah.fd out/edk2-gunyah-debug-avb.fd
+          cp edk2-gunyah/edk2-gunyah.vars.fd out/edk2-gunyah.vars.fd
+          dd if=/dev/zero of=out/initrd-dummy bs=1024 count=1
+          cp out/initrd-dummy out/initrd-tmp
+          python3 avb/avbtool.py add_hash_footer \
+            --image out/initrd-tmp \
+            --partition_name initrd_debug \
+            --dynamic_partition_size \
+            --key avb/testkey_rsa4096.pem
+          python3 avb/avbtool.py add_hash_footer \
+            --algorithm SHA256_RSA4096 \
+            --image out/edk2-gunyah-debug-avb.fd \
+            --partition_name boot \
+            --dynamic_partition_size \
+            --include_descriptors_from_image out/initrd-tmp \
+            --key avb/testkey_rsa4096.pem
+          rm -f out/initrd-tmp
+          python3 avb/avbtool.py info_image --image out/edk2-gunyah-debug-avb.fd
+          ls -lh out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edk2-gunyah-debug-avb-cam-${{ inputs.pci_cam_mode }}
+          path: out/*

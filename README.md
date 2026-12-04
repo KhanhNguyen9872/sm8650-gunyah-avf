@@ -17,10 +17,10 @@ On `SM8650` devices running `android14-6.1`, the Gunyah hypervisor (`hyp.mbn`) r
 | :--- | :--- | :--- |
 | Kernel module (SCM VMID) | `src/qcom_fix_main.c` | Out-of-tree replacement for `gunyah_qcom.ko` implementing `gh_rm_get_vmid()` and `qcom_scm_map_vmid()`. Resolves `qcom_scm_assign_mem` and Gunyah RM symbols dynamically via `kprobe("kallsyms_lookup_name")` to avoid vendor `MODVERSIONS` CRC mismatches. |
 | Large-RAM fix (`>2 GB`) | `src/kvcalloc_fix.c` | Optional (`fix_large_mem=1`) kprobe hijack on `gh_vm_mem_alloc` / `gh_vm_mem_reclaim` replacing `kcalloc`/`kfree` with `kvcalloc`/`kvfree`, with module refcounting to prevent unload while vmalloc-backed mappings are live. |
-| Early boot script | `module/post-fs-data.sh` | Sets `ro.boot.hypervisor.version=gunyah`, `ro.boot.hypervisor.vm.supported=true`, and `ro.boot.hypervisor.protected_vm.supported=true` via `resetprop` before `virtualizationservice` starts. |
+| Early boot script | `module/post-fs-data.sh` | Sets `ro.boot.hypervisor.version=gunyah`, `ro.boot.hypervisor.protected_vm.supported=true`, and `ro.boot.hypervisor.vm.supported` (`false` by default for Protected-only `SM8650`, toggleable in WebUI) before `virtualizationservice` starts. |
 | SELinux policy | `module/sepolicy.rule` | Grants `mlstrustedsubject`, `mlstrustedobject`, `process:setrlimit`, and `vendor_gunyah_dev` permissions for AVF and `crosvm`. |
-| Late-start loader | `module/service.sh` | Unloads stock `gunyah_qcom` and loads `gunyah_qcom_fix.ko` when auto-load is enabled, with an `insmod` marker guard that blocks loading on subsequent boots if a crash occurs. |
-| WebUI | `module/webroot/index.html` | Lightweight offline KernelSU / ReSukiSU WebUI with hold-to-load/unload control, auto-load on boot toggle, `debug_log` toggle, AVF diagnostics (`vm info`), and module/`dmesg` log viewer. |
+| Late-start loader | `module/service.sh` | Configures `transparent_hugepage/shmem_enabled=advise` for 2-5 GB `--hugepages` VMs, unloads stock `gunyah_qcom`, and loads `gunyah_qcom_fix.ko` when auto-load is enabled, with an `insmod` marker bootloop guard. |
+| WebUI | `module/webroot/index.html` | Offline KernelSU / ReSukiSU WebUI with hold-to-load/unload, auto-load, `kvcalloc`, `shmem THP`, unprotected prop, and `debug_log` toggles, live 2MB/4MB contiguous RAM status, Drop Caches, `vm info`, and module/`dmesg` logs. |
 | Quick action | `module/action.sh` | Module card Action entry point that applies hypervisor properties, loads `gunyah_qcom_fix.ko`, and prints status + `vm info`. |
 | Verification script | `module/test_avf.sh` | Verifies module state, hypervisor properties, `vm info`, Microdroid boot, and kernel logs in under one minute. |
 
@@ -77,10 +77,23 @@ cp out/android14-6.1/gunyah_qcom_fix.ko module/bin/android14-6.1/
 (cd module && zip -r9 ../avf-gunyah-sm8650-android14-6.1.zip .)
 ```
 
+## Hardware Limits Measured on SM8650 (REDMAGIC 9 Pro+ / NX768J)
+
+Verified on `6.1.145-android14-9`, 24 GB host RAM, SELinux `Enforcing`, with `shmem_enabled=advise` and `crosvm --hugepages`:
+
+| Guest RAM | vCPUs | Result | Notes |
+| :--- | :--- | :--- | :--- |
+| `4096 MB` | `6` | Boot OK (`0.245s` to `/init`) | Recommended balanced configuration |
+| `5120 MB` | `4` | Boot OK (`0.237s` to `/init`) | Maximum verified RAM on stock 14 MB `gunyah_hyp_region` |
+| `5120 MB` | `8` | `RM Error: 2 (-19)` | Exceeds 14 MB EL2 `gunyah_hyp_region@80000000` heap |
+| `5376 MB+` | `4` | `RM Error: 2 (-19)` | Fixed by Qualcomm signed `hyp.mbn` + adjacent `cpusys_vm_region@80e00000` |
+
 ## Notes for Snapdragon 8 Gen 3 (SM8650)
 
-- When using third-party VMM apps such as DroidVM on `SM8650`, disable **Prepare Lend mTHP** (2 MB THP collapse lending triggers an EL2 fault on `SM8650` firmware).
-- Depending on OEM `hyp.mbn` and `pvmfw` configuration, protected VM mode (`--protected-vm`) may require a valid `pvmfw` partition and AVB-signed guest image or instance disk overlay.
+- Pass `--hugepages` and `--pci mem=[start=0x2c000000,size=0x2000000],cam=[start=0x2e000000,size=0x1000000]` when invoking stock AOSP `crosvm` in `--protected-vm` mode.
+- Commercial `SM8650` `hyp.mbn` rejects unprotected VMs (`GH_RM_VM_AUTH_NONE`) at EL2; use Protected VM (`--protected-vm` with `pvmfw`).
+- Stock `pvmfw` embeds the public AOSP `testkey_rsa4096.pem` key, allowing custom Linux kernels and `edk2-gunyah.fd` (UEFI) images signed with `avbtool` to pass verification without reflashing `pvmfw`.
+- When using third-party VMM apps such as DroidVM on `SM8650`, disable **Prepare Lend mTHP** (manual 2 MB THP collapse split-lend triggers an EL2 fault on `SM8650`).
 
 ## Credits
 
