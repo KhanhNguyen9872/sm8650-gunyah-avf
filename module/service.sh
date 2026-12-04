@@ -1,11 +1,13 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Late-start service: replaces stock gunyah_qcom with SM8650 SCM VMID fix LKM.
-# Includes _patchHarmony-style anti-bootloop guard (insmod marker -> blocked).
+# Late-start service and control script for AVF Gunyah Fix (SM8650).
+# Implements _patchHarmony-style auto-load gate and anti-bootloop marker guard.
 
 MODDIR=${MODDIR:-${0%/*}}
-DATA=/data/adb/avf_gunyah_sm8650
+DATA=${DATA:-/data/adb/avf_gunyah_sm8650}
 LOG=$DATA/avf.log
+AUTO=$DATA/auto
+DEBUG=$DATA/debug
 MARK=$DATA/insmod
 BLOCK=$DATA/blocked
 LOG_MAX=262144
@@ -18,7 +20,7 @@ log() {
         size=$(wc -c < "$LOG" 2>/dev/null)
         [ "${size:-0}" -gt "$LOG_MAX" ] && rm -f "$LOG"
     fi
-    printf '%s [service] %s\n' "$(date '+%m-%d %H:%M:%S')" "$*" >> "$LOG"
+    printf '%s [%s] %s\n' "$(date '+%m-%d %H:%M:%S')" "${LOG_TAG:-service}" "$*" >> "$LOG"
 }
 
 is_loaded() {
@@ -43,31 +45,51 @@ find_ko() {
     return 1
 }
 
+debug_param() {
+    if [ -f "$DEBUG" ]; then
+        printf 'debug_log=1\n'
+    else
+        printf 'debug_log=0\n'
+    fi
+}
+
 load_lkm() {
     local mode=$1
-    local ko out rc
+    local ko out rc dparam
+    LOG_TAG="$mode"
 
     if is_loaded gunyah_qcom_fix; then
-        log "[$mode] gunyah_qcom_fix already loaded"
+        log "gunyah_qcom_fix already loaded"
+        printf 'already loaded\n'
         return 0
+    fi
+
+    if [ "$mode" = "boot" ]; then
+        [ -f "$AUTO" ] || {
+            log "auto-load disabled; skipping boot insmod"
+            return 0
+        }
+    fi
+
+    if [ -f "$BLOCK" ]; then
+        log "blocked due to previous insmod crash; clear guard first"
+        printf 'blocked\n' >&2
+        return 1
     fi
 
     ko=$(find_ko)
     if [ -z "$ko" ] || [ ! -f "$ko" ]; then
-        log "[$mode] gunyah_qcom_fix.ko not found under $MODDIR/bin"
+        log "gunyah_qcom_fix.ko not found under $MODDIR/bin"
+        printf 'missing gunyah_qcom_fix.ko\n' >&2
         return 1
     fi
 
     if [ "$mode" = "boot" ]; then
-        if [ -f "$BLOCK" ]; then
-            log "[boot] blocked due to previous crash; run 'sh $MODDIR/service.sh reset' to re-enable"
-            return 0
-        fi
         if [ -f "$MARK" ]; then
             mv -f "$MARK" "$BLOCK"
             sync
-            log "[boot] previous insmod never returned -> blocked"
-            return 0
+            log "previous insmod never returned -> blocked"
+            return 1
         fi
         printf '%s\n' "$ko" > "$MARK"
         sync
@@ -76,23 +98,68 @@ load_lkm() {
     if is_loaded gunyah_qcom; then
         out=$(rmmod gunyah_qcom 2>&1)
         rc=$?
-        log "[$mode] rmmod gunyah_qcom rc=$rc${out:+ out=$out}"
+        log "rmmod gunyah_qcom rc=$rc${out:+ out=$out}"
         if [ "$rc" -ne 0 ]; then
             [ "$mode" = "boot" ] && rm -f "$MARK" && sync
+            [ -n "$out" ] && printf '%s\n' "$out" >&2
             return "$rc"
         fi
     fi
 
-    out=$(insmod "$ko" debug_log=1 2>&1)
+    dparam=$(debug_param)
+    out=$(insmod "$ko" "$dparam" 2>&1)
     rc=$?
     if [ "$mode" = "boot" ]; then
         rm -f "$MARK"
         sync
     fi
-    log "[$mode] insmod $ko rc=$rc${out:+ out=$out}"
+    log "insmod ${ko##*/bin/} $dparam rc=$rc${out:+ out=$out}"
+    if [ "$rc" -ne 0 ]; then
+        [ -n "$out" ] && printf '%s\n' "$out" >&2
+        return "$rc"
+    fi
 
     [ -c /dev/gunyah ] && chmod 0666 /dev/gunyah 2>/dev/null
+    printf 'loaded %s (%s)\n' "${ko##*/}" "$dparam"
+    return 0
+}
+
+unload_lkm() {
+    local out rc
+    LOG_TAG="manual"
+    if ! is_loaded gunyah_qcom_fix; then
+        printf 'not loaded\n'
+        return 0
+    fi
+    out=$(rmmod gunyah_qcom_fix 2>&1)
+    rc=$?
+    log "rmmod gunyah_qcom_fix rc=$rc${out:+ out=$out}"
+    [ -n "$out" ] && printf '%s\n' "$out"
     return "$rc"
+}
+
+print_status() {
+    local ko loaded_fix loaded_stock dev_ok auto_on debug_on blocked_on
+    ko=$(find_ko 2>/dev/null || true)
+    is_loaded gunyah_qcom_fix && loaded_fix=1 || loaded_fix=0
+    is_loaded gunyah_qcom && loaded_stock=1 || loaded_stock=0
+    [ -c /dev/gunyah ] && dev_ok=1 || dev_ok=0
+    [ -f "$AUTO" ] && auto_on=1 || auto_on=0
+    [ -f "$DEBUG" ] && debug_on=1 || debug_on=0
+    [ -f "$BLOCK" ] && blocked_on=1 || blocked_on=0
+
+    printf 'kernel=%s\n' "$(uname -r)"
+    printf 'loaded_fix=%s\n' "$loaded_fix"
+    printf 'loaded_stock=%s\n' "$loaded_stock"
+    printf 'dev_gunyah=%s\n' "$dev_ok"
+    printf 'auto=%s\n' "$auto_on"
+    printf 'debug=%s\n' "$debug_on"
+    printf 'blocked=%s\n' "$blocked_on"
+    printf 'ko_path=%s\n' "$ko"
+    printf 'prop_version=%s\n' "$(getprop ro.boot.hypervisor.version)"
+    printf 'prop_vm=%s\n' "$(getprop ro.boot.hypervisor.vm.supported)"
+    printf 'prop_pvm=%s\n' "$(getprop ro.boot.hypervisor.protected_vm.supported)"
+    printf 'selinux=%s\n' "$(getenforce 2>/dev/null || echo unknown)"
 }
 
 case "${1:-boot}" in
@@ -102,12 +169,20 @@ case "${1:-boot}" in
     install)
         load_lkm manual
         ;;
+    unload)
+        unload_lkm
+        ;;
     reset)
+        LOG_TAG="reset"
         rm -f "$BLOCK" "$MARK"
-        log "[reset] cleared bootloop guard"
+        log "cleared bootloop guard"
+        printf 'guard cleared\n'
+        ;;
+    status)
+        print_status
         ;;
     *)
-        printf 'usage: service.sh [boot|install|reset]\n' >&2
+        printf 'usage: service.sh [boot|install|unload|reset|status]\n' >&2
         exit 2
         ;;
 esac

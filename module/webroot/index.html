@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>AVF Gunyah Fix (SM8650)</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --surface: #171a21;
+    --surface-2: #1f242e;
+    --border: #2a3140;
+    --text: #e6eaf2;
+    --muted: #8f9bb3;
+    --accent: #4c8dff;
+    --accent-dim: rgba(76, 141, 255, 0.16);
+    --ok: #34c77b;
+    --ok-dim: rgba(52, 199, 123, 0.15);
+    --warn: #f0ad4e;
+    --warn-dim: rgba(240, 173, 78, 0.16);
+    --err: #ef5b5b;
+    --err-dim: rgba(239, 91, 91, 0.16);
+    --radius: 14px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f6fa;
+      --surface: #ffffff;
+      --surface-2: #edf1f7;
+      --border: #d9e0ec;
+      --text: #151922;
+      --muted: #5c677d;
+      --accent: #2563eb;
+      --accent-dim: rgba(37, 99, 235, 0.12);
+      --ok: #15803d;
+      --ok-dim: rgba(21, 128, 61, 0.12);
+      --warn: #b45309;
+      --warn-dim: rgba(180, 83, 9, 0.12);
+      --err: #dc2626;
+      --err-dim: rgba(220, 38, 38, 0.12);
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .wrap {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: calc(16px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .title-block h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .title-block .sub {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .pill.ok { background: var(--ok-dim); color: var(--ok); }
+  .pill.warn { background: var(--warn-dim); color: var(--warn); }
+  .pill.err { background: var(--err-dim); color: var(--err); }
+  .pill.muted { background: var(--surface-2); color: var(--muted); }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 14px;
+  }
+
+  .tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    padding: 9px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .tab.active {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+
+  .card-title {
+    margin: 0 0 10px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+
+  .banner {
+    display: none;
+    background: var(--err-dim);
+    border: 1px solid var(--err);
+    color: var(--err);
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  .banner.show { display: block; }
+  .banner-actions { margin-top: 10px; }
+
+  .kv {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px 12px;
+    align-items: center;
+  }
+  .kv-row {
+    display: contents;
+  }
+  .kv-k {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .kv-v {
+    font-family: var(--mono);
+    font-size: 12px;
+    text-align: right;
+    word-break: break-all;
+  }
+
+  .hold-btn {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    border: 1px solid var(--accent);
+    border-radius: 12px;
+    padding: 14px 16px;
+    background: var(--accent-dim);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+    touch-action: none;
+    --hold-p: 0;
+  }
+  .hold-btn.unload {
+    border-color: var(--warn);
+    background: var(--warn-dim);
+  }
+  .hold-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .hold-btn::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--accent);
+    opacity: 0.35;
+    transform-origin: left center;
+    transform: scaleX(var(--hold-p));
+    pointer-events: none;
+  }
+  .hold-btn.unload::before {
+    background: var(--warn);
+  }
+  .hold-btn span {
+    position: relative;
+    z-index: 1;
+  }
+
+  .hold-hint {
+    margin-top: 7px;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+  .toggle-row:first-of-type {
+    border-top: 0;
+    padding-top: 2px;
+  }
+  .toggle-row:last-of-type {
+    padding-bottom: 2px;
+  }
+
+  .toggle-label {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .toggle-desc {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .switch {
+    position: relative;
+    flex: 0 0 auto;
+    width: 46px;
+    height: 26px;
+  }
+  .switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+  .slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    transition: background 0.18s ease, border-color 0.18s ease;
+    cursor: pointer;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    left: 2px;
+    top: 2px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: transform 0.18s ease, background 0.18s ease;
+  }
+  .switch input:checked + .slider {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .switch input:checked + .slider::before {
+    transform: translateX(20px);
+    background: #ffffff;
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .btn {
+    flex: 1 1 140px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn:active { opacity: 0.8; }
+  .btn.danger {
+    border-color: var(--err);
+    color: var(--err);
+    background: var(--err-dim);
+  }
+
+  .log-controls {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .log-controls .btn {
+    flex: 0 1 auto;
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+  .log-controls .btn.active {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+    color: var(--text);
+  }
+
+  pre.console {
+    margin: 0;
+    padding: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--text);
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 55vh;
+    overflow-y: auto;
+  }
+
+  #vmOutWrap {
+    display: none;
+    margin-top: 10px;
+  }
+  #vmOutWrap.show {
+    display: block;
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    transform: translateX(-50%) translateY(16px);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 9px 14px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    z-index: 50;
+    max-width: 90vw;
+    text-align: center;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title-block">
+      <h1>AVF Gunyah Fix</h1>
+      <div class="sub" id="hdrKernel">SM8650 / android14-6.1</div>
+    </div>
+    <span class="pill muted" id="hdrStatus">Checking</span>
+  </header>
+
+  <div class="banner" id="blockedBanner">
+    <div><strong>Bootloop guard active.</strong> A previous boot-time <code>insmod</code> did not return, so automatic loading is paused.</div>
+    <div class="banner-actions">
+      <button class="btn danger" id="btnClearBlock" type="button">Clear Block Guard</button>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-tab="overview" type="button">Overview</button>
+    <button class="tab" data-tab="logs" type="button">Logs</button>
+  </div>
+
+  <section class="panel active" id="panel-overview">
+    <div class="card">
+      <div class="card-title">Kernel Module Control</div>
+      <button class="hold-btn" id="holdBtn" type="button">
+        <span id="holdLabel">Hold to Load gunyah_qcom_fix.ko</span>
+      </button>
+      <div class="hold-hint" id="holdHint">Press and hold for 0.65s to replace stock gunyah_qcom</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Options</div>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-label">Auto-load on boot</div>
+          <div class="toggle-desc">Load gunyah_qcom_fix.ko automatically in service.sh</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="chkAuto">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-label">Kernel debug log</div>
+          <div class="toggle-desc">Pass debug_log=1 to log SCM VMID share/reclaim in dmesg</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="chkDebug">
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">System Status</div>
+      <div class="kv">
+        <div class="kv-row"><div class="kv-k">gunyah_qcom_fix</div><div class="kv-v" id="stFix">-</div></div>
+        <div class="kv-row"><div class="kv-k">Stock gunyah_qcom</div><div class="kv-v" id="stStock">-</div></div>
+        <div class="kv-row"><div class="kv-k">/dev/gunyah</div><div class="kv-v" id="stDev">-</div></div>
+        <div class="kv-row"><div class="kv-k">hypervisor.version</div><div class="kv-v" id="stPropVer">-</div></div>
+        <div class="kv-row"><div class="kv-k">vm / protected_vm</div><div class="kv-v" id="stPropVm">-</div></div>
+        <div class="kv-row"><div class="kv-k">SELinux</div><div class="kv-v" id="stSelinux">-</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Diagnostics</div>
+      <div class="btn-row">
+        <button class="btn" id="btnProps" type="button">Apply AVF Props</button>
+        <button class="btn" id="btnVmInfo" type="button">Run vm info</button>
+        <button class="btn" id="btnRefresh" type="button">Refresh</button>
+      </div>
+      <div id="vmOutWrap">
+        <pre class="console" id="vmOut"></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-logs">
+    <div class="card">
+      <div class="card-title">Logs</div>
+      <div class="log-controls">
+        <button class="btn active" id="btnLogMod" type="button">Module Log</button>
+        <button class="btn" id="btnLogDmesg" type="button">Kernel dmesg</button>
+        <button class="btn" id="btnLogRefresh" type="button">Refresh</button>
+        <button class="btn danger" id="btnLogClear" type="button">Clear Log</button>
+      </div>
+      <pre class="console" id="logBox">Loading...</pre>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var MOD_ID = "avf_gunyah_sm8650";
+  var DATA_DIR = "/data/adb/" + MOD_ID;
+  var cbSeq = 0;
+  var currentState = null;
+  var busy = false;
+  var activeLogKind = "module";
+  var toastTimer = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  function showToast(msg) {
+    var el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove("show");
+    }, 2200);
+  }
+
+  function isNative() {
+    return typeof window.ksu === "object" && window.ksu !== null && typeof window.ksu.exec === "function";
+  }
+
+  function shQuote(v) {
+    return "'" + String(v).replace(/'/g, "'\\''") + "'";
+  }
+
+  function resolveModDir() {
+    try {
+      if (window.ksu && typeof window.ksu.moduleInfo === "function") {
+        var info = JSON.parse(window.ksu.moduleInfo());
+        if (info && info.moduleDir) return info.moduleDir;
+      }
+    } catch (_) {}
+    return "/data/adb/modules/" + MOD_ID;
+  }
+
+  function wrapShell(body) {
+    var hint = shQuote(resolveModDir());
+    return [
+      "MODDIR=" + hint,
+      "DATA=" + DATA_DIR,
+      'if [ ! -f "$MODDIR/service.sh" ]; then',
+      '  for d in /data/adb/modules/' + MOD_ID + ' /data/adb/ksu/modules/' + MOD_ID + ' /data/adb/ap/modules/' + MOD_ID + '; do',
+      '    if [ -f "$d/service.sh" ]; then MODDIR=$d; break; fi',
+      "  done",
+      "fi",
+      "export MODDIR DATA",
+      body
+    ].join("\n");
+  }
+
+  function execRoot(cmd) {
+    if (!isNative()) {
+      return Promise.resolve({
+        code: 0,
+        stdout: "kernel=6.1.145-android14-9-mock\nloaded_fix=0\nloaded_stock=1\ndev_gunyah=1\nauto=0\ndebug=1\nblocked=0\nko_path=bin/android14-6.1/gunyah_qcom_fix.ko\nprop_version=gunyah\nprop_vm=true\nprop_pvm=true\nselinux=Enforcing\n",
+        stderr: ""
+      });
+    }
+    return new Promise(function (resolve, reject) {
+      var cb = "__avf_cb_" + (++cbSeq);
+      window[cb] = function (code, stdout, stderr) {
+        delete window[cb];
+        resolve({
+          code: Number(code),
+          stdout: String(stdout == null ? "" : stdout),
+          stderr: String(stderr == null ? "" : stderr)
+        });
+      };
+      try {
+        window.ksu.exec(cmd, "{}", cb);
+      } catch (err) {
+        delete window[cb];
+        reject(err);
+      }
+    });
+  }
+
+  function runShell(body) {
+    return execRoot(wrapShell(body));
+  }
+
+  function parseKV(text) {
+    var out = {};
+    String(text || "").split(/\r?\n/).forEach(function (line) {
+      var idx = line.indexOf("=");
+      if (idx > 0) {
+        out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+      }
+    });
+    return out;
+  }
+
+  function renderState(st) {
+    currentState = st;
+    $("hdrKernel").textContent = st.kernel || "SM8650 / android14-6.1";
+
+    var pill = $("hdrStatus");
+    if (st.blocked === "1") {
+      pill.textContent = "Blocked";
+      pill.className = "pill err";
+    } else if (st.loaded_fix === "1") {
+      pill.textContent = "Active";
+      pill.className = "pill ok";
+    } else {
+      pill.textContent = "Idle";
+      pill.className = "pill warn";
+    }
+
+    $("blockedBanner").classList.toggle("show", st.blocked === "1");
+
+    var holdBtn = $("holdBtn");
+    var loaded = st.loaded_fix === "1";
+    holdBtn.disabled = busy || st.blocked === "1";
+    holdBtn.classList.toggle("unload", loaded);
+    if (busy) {
+      $("holdLabel").textContent = loaded ? "Unloading..." : "Loading...";
+    } else if (st.blocked === "1") {
+      $("holdLabel").textContent = "Loading Blocked by Guard";
+      $("holdHint").textContent = "Clear the bootloop guard above before loading";
+    } else if (loaded) {
+      $("holdLabel").textContent = "Hold to Unload gunyah_qcom_fix";
+      $("holdHint").textContent = "Module active. Hold for 0.65s to unload.";
+    } else {
+      $("holdLabel").textContent = "Hold to Load gunyah_qcom_fix.ko";
+      $("holdHint").textContent = st.ko_path ? "Press and hold for 0.65s to replace stock gunyah_qcom" : "gunyah_qcom_fix.ko missing from module/bin";
+    }
+
+    $("chkAuto").checked = st.auto === "1";
+    $("chkDebug").checked = st.debug === "1";
+
+    $("stFix").textContent = loaded ? "loaded" : "not loaded";
+    $("stStock").textContent = st.loaded_stock === "1" ? "loaded" : "unloaded";
+    $("stDev").textContent = st.dev_gunyah === "1" ? "present" : "missing";
+    $("stPropVer").textContent = st.prop_version || "(unset)";
+    $("stPropVm").textContent = (st.prop_vm || "unset") + " / " + (st.prop_pvm || "unset");
+    $("stSelinux").textContent = st.selinux || "unknown";
+  }
+
+  function refreshStatus() {
+    return runShell('sh "$MODDIR/service.sh" status').then(function (res) {
+      if (res.code !== 0) {
+        showToast("Status failed: " + (res.stderr || res.stdout || res.code));
+        return;
+      }
+      renderState(parseKV(res.stdout));
+    }).catch(function (err) {
+      showToast("Bridge error: " + err.message);
+    });
+  }
+
+  function refreshLogs() {
+    var box = $("logBox");
+    box.textContent = "Loading...";
+    var cmd = activeLogKind === "module"
+      ? 'if [ -f "$DATA/avf.log" ]; then tail -n 150 "$DATA/avf.log"; else echo "(no module log yet)"; fi'
+      : 'dmesg | grep -iE "gunyah|gh_rm|RM rejected|Failed to start VM|avc:.*(virt|crosvm|gunyah)" | tail -n 100';
+    return runShell(cmd).then(function (res) {
+      var txt = (res.stdout || "").trim();
+      box.textContent = txt || "(empty)";
+      box.scrollTop = box.scrollHeight;
+    }).catch(function (err) {
+      box.textContent = "Error: " + err.message;
+    });
+  }
+
+  function performPrimaryAction() {
+    if (busy || !currentState) return;
+    var unload = currentState.loaded_fix === "1";
+    busy = true;
+    renderState(currentState);
+    var cmd = unload ? 'sh "$MODDIR/service.sh" unload' : 'sh "$MODDIR/service.sh" install';
+    runShell(cmd).then(function (res) {
+      busy = false;
+      if (res.code === 0) {
+        showToast(unload ? "Unloaded gunyah_qcom_fix" : (res.stdout.trim() || "Loaded gunyah_qcom_fix"));
+      } else {
+        showToast("Failed: " + (res.stderr.trim() || res.stdout.trim() || ("exit " + res.code)));
+      }
+      return refreshStatus();
+    }).catch(function (err) {
+      busy = false;
+      showToast("Error: " + err.message);
+      refreshStatus();
+    });
+  }
+
+  // Hold-to-confirm button (650ms, pointer-captured)
+  (function setupHoldButton() {
+    var btn = $("holdBtn");
+    var holdMs = 650;
+    var rafId = null;
+    var active = false;
+    var committed = false;
+    var startTime = 0;
+    var startX = 0;
+    var startY = 0;
+
+    function setP(p) {
+      btn.style.setProperty("--hold-p", p.toFixed(4));
+    }
+
+    function cancel(shortTap) {
+      if (!active) return;
+      active = false;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      setP(0);
+      if (shortTap && !committed) {
+        showToast("Hold for 0.65s to confirm");
+      }
+    }
+
+    function tick(now) {
+      if (!active) return;
+      var p = Math.min(1, (now - startTime) / holdMs);
+      setP(p);
+      if (p >= 1) {
+        committed = true;
+        active = false;
+        rafId = null;
+        if (typeof navigator.vibrate === "function") navigator.vibrate(14);
+        setTimeout(function () { setP(0); }, 120);
+        performPrimaryAction();
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+    }
+
+    btn.addEventListener("pointerdown", function (e) {
+      if (btn.disabled || busy) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+      active = true;
+      committed = false;
+      startTime = performance.now();
+      startX = e.clientX;
+      startY = e.clientY;
+      if (typeof navigator.vibrate === "function") navigator.vibrate(6);
+      rafId = requestAnimationFrame(tick);
+    });
+
+    btn.addEventListener("pointermove", function (e) {
+      if (!active) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 18) {
+        cancel(false);
+      }
+    });
+
+    btn.addEventListener("pointerup", function () { cancel(true); });
+    btn.addEventListener("pointercancel", function () { cancel(false); });
+  })();
+
+  // Toggles
+  $("chkAuto").addEventListener("change", function (e) {
+    var on = e.target.checked;
+    var cmd = on
+      ? 'mkdir -p "$DATA" && touch "$DATA/auto" && printf "%s [webui] auto-load enabled\\n" "$(date "+%m-%d %H:%M:%S")" >> "$DATA/avf.log"'
+      : 'rm -f "$DATA/auto" && printf "%s [webui] auto-load disabled\\n" "$(date "+%m-%d %H:%M:%S")" >> "$DATA/avf.log"';
+    runShell(cmd).then(function () {
+      showToast(on ? "Auto-load on boot enabled" : "Auto-load on boot disabled");
+      refreshStatus();
+    });
+  });
+
+  $("chkDebug").addEventListener("change", function (e) {
+    var on = e.target.checked;
+    var cmd = on
+      ? 'mkdir -p "$DATA" && touch "$DATA/debug" && printf "%s [webui] debug_log=1\\n" "$(date "+%m-%d %H:%M:%S")" >> "$DATA/avf.log"'
+      : 'rm -f "$DATA/debug" && printf "%s [webui] debug_log=0\\n" "$(date "+%m-%d %H:%M:%S")" >> "$DATA/avf.log"';
+    runShell(cmd).then(function () {
+      showToast(on ? "debug_log=1 (applies on next load)" : "debug_log=0 (applies on next load)");
+      refreshStatus();
+    });
+  });
+
+  $("btnClearBlock").addEventListener("click", function () {
+    runShell('sh "$MODDIR/service.sh" reset').then(function () {
+      showToast("Bootloop guard cleared");
+      refreshStatus();
+    });
+  });
+
+  $("btnProps").addEventListener("click", function () {
+    runShell('sh "$MODDIR/post-fs-data.sh"').then(function (res) {
+      if (res.code === 0) showToast("Hypervisor props applied");
+      else showToast("Failed: " + (res.stderr || res.code));
+      refreshStatus();
+    });
+  });
+
+  $("btnVmInfo").addEventListener("click", function () {
+    var wrap = $("vmOutWrap");
+    var out = $("vmOut");
+    wrap.classList.add("show");
+    out.textContent = "Running vm info...";
+    runShell('timeout -s KILL 6 /apex/com.android.virt/bin/vm info 2>&1; echo "exit=$?"').then(function (res) {
+      out.textContent = (res.stdout || res.stderr || "(no output)").trim();
+    });
+  });
+
+  $("btnRefresh").addEventListener("click", function () {
+    refreshStatus().then(function () { showToast("Refreshed"); });
+  });
+
+  // Tabs
+  document.querySelectorAll(".tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      var name = tab.getAttribute("data-tab");
+      document.querySelectorAll(".tab").forEach(function (t) { t.classList.toggle("active", t === tab); });
+      document.querySelectorAll(".panel").forEach(function (p) { p.classList.toggle("active", p.id === "panel-" + name); });
+      if (name === "logs") refreshLogs();
+    });
+  });
+
+  $("btnLogMod").addEventListener("click", function () {
+    activeLogKind = "module";
+    $("btnLogMod").classList.add("active");
+    $("btnLogDmesg").classList.remove("active");
+    refreshLogs();
+  });
+
+  $("btnLogDmesg").addEventListener("click", function () {
+    activeLogKind = "dmesg";
+    $("btnLogDmesg").classList.add("active");
+    $("btnLogMod").classList.remove("active");
+    refreshLogs();
+  });
+
+  $("btnLogRefresh").addEventListener("click", refreshLogs);
+
+  $("btnLogClear").addEventListener("click", function () {
+    runShell('rm -f "$DATA/avf.log"').then(function () {
+      showToast("Module log cleared");
+      if (activeLogKind === "module") refreshLogs();
+    });
+  });
+
+  refreshStatus();
+})();
+</script>
+</body>
+</html>

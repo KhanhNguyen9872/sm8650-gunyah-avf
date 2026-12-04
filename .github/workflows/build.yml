@@ -70,7 +70,7 @@ jobs:
           fi
 
           sed -i "s/^version=.*/version=${VER}/" module/module.prop
-          chmod 0755 module/post-fs-data.sh module/service.sh module/customize.sh module/uninstall.sh module/test_avf.sh
+          chmod 0755 module/post-fs-data.sh module/service.sh module/action.sh module/customize.sh module/uninstall.sh module/test_avf.sh
 
           mkdir -p dist
           ZIP_NAME="avf-gunyah-sm8650-${VER}-android14-6.1.zip"

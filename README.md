@@ -17,7 +17,9 @@ On `SM8650` devices running `android14-6.1`, the Gunyah hypervisor (`hyp.mbn`) r
 | Kernel module | `src/qcom_fix_main.c` | Out-of-tree replacement for `gunyah_qcom.ko` implementing `gh_rm_get_vmid()` and `qcom_scm_map_vmid()`. Resolves `qcom_scm_assign_mem` and Gunyah RM symbols dynamically via `kprobe("kallsyms_lookup_name")` to avoid vendor `MODVERSIONS` CRC mismatches. |
 | Early boot script | `module/post-fs-data.sh` | Sets `ro.boot.hypervisor.version=gunyah`, `ro.boot.hypervisor.vm.supported=true`, and `ro.boot.hypervisor.protected_vm.supported=true` via `resetprop` before `virtualizationservice` starts. |
 | SELinux policy | `module/sepolicy.rule` | Grants `mlstrustedsubject`, `mlstrustedobject`, `process:setrlimit`, and `vendor_gunyah_dev` permissions for AVF and `crosvm`. |
-| Late-start loader | `module/service.sh` | Unloads stock `gunyah_qcom` and loads `gunyah_qcom_fix.ko` with an `insmod` marker guard that automatically blocks loading on subsequent boots if a panic occurs. |
+| Late-start loader | `module/service.sh` | Unloads stock `gunyah_qcom` and loads `gunyah_qcom_fix.ko` when auto-load is enabled, with an `insmod` marker guard that blocks loading on subsequent boots if a crash occurs. |
+| WebUI | `module/webroot/index.html` | Lightweight offline KernelSU / ReSukiSU WebUI with hold-to-load/unload control, auto-load on boot toggle, `debug_log` toggle, AVF diagnostics (`vm info`), and module/`dmesg` log viewer. |
+| Quick action | `module/action.sh` | Module card Action entry point that applies hypervisor properties, loads `gunyah_qcom_fix.ko`, and prints status + `vm info`. |
 | Verification script | `module/test_avf.sh` | Verifies module state, hypervisor properties, `vm info`, Microdroid boot, and kernel logs in under one minute. |
 
 ## Supported Targets
@@ -33,6 +35,7 @@ On `SM8650` devices running `android14-6.1`, the Gunyah hypervisor (`hyp.mbn`) r
 1. Download `avf-gunyah-sm8650-<version>-android14-6.1.zip` from the [Releases](../../releases) page.
 2. Flash the ZIP in KernelSU, ReSukiSU, or Magisk Manager.
 3. Reboot the device.
+4. Open the module **WebUI** in KernelSU / ReSukiSU Manager, press and hold **Hold to Load** to verify `gunyah_qcom_fix.ko` loads cleanly on your kernel, then enable **Auto-load on boot** (disabled by default on fresh installs as a safety precaution).
 
 ## Verification
 
